@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>ระบบจัดคิวเข้ารับปูนซีเมนต์</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
     body { font-family: 'Prompt', sans-serif; }
@@ -12,8 +13,8 @@
 </head>
 <body class="bg-slate-100 text-slate-800 min-h-screen">
 
-  <!-- Header -->
-  <header class="bg-slate-900 text-white shadow-md sticky top-0 z-30">
+  <!-- Header (ซ่อนในโหมดลูกค้าติดตามคิว) -->
+  <header id="staffHeader" class="bg-slate-900 text-white shadow-md sticky top-0 z-30">
     <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
       <div>
         <h1 class="text-lg sm:text-xl font-bold tracking-tight">🏗️ ระบบจัดคิวเข้ารับปูนซีเมนต์</h1>
@@ -30,10 +31,55 @@
 
   <main class="max-w-7xl mx-auto p-4 space-y-4">
 
-    <!-- API Endpoint Config Box -->
-    <div id="apiBox" class="hidden bg-amber-50 border border-amber-300 rounded-2xl p-4 shadow-sm">
+    <!-- CUSTOMER TRACKING VIEW (สิทธิ์เห็นเฉพาะคิวของตนเอง) -->
+    <section id="view-customer" class="hidden max-w-md mx-auto pt-4 space-y-4">
+      <div class="bg-slate-900 text-white rounded-2xl p-5 text-center shadow-lg">
+        <div class="text-xs uppercase tracking-wider text-amber-300 font-semibold">บัตรติดตามคิวเฉพาะรถของท่าน</div>
+        <div class="text-4xl font-bold mt-1" id="custQueueId">-</div>
+        <div class="text-sm text-slate-300 mt-1" id="custPlate">-</div>
+      </div>
+
+      <div id="custAlertBanner" class="hidden rounded-2xl p-4 text-center font-bold text-lg bg-blue-600 text-white shadow-md animate-pulse">
+        📢 ถึงคิวของท่านแล้ว! กรุณาเข้า <span id="custAlertSilo">-</span>
+      </div>
+
+      <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200 space-y-3">
+        <div class="flex items-center justify-between">
+          <span class="text-sm text-slate-500">สถานะปัจจุบัน</span>
+          <span id="custStatusBadge" class="px-3 py-1 rounded-full text-sm font-bold bg-amber-100 text-amber-800">-</span>
+        </div>
+        <div class="grid grid-cols-2 gap-3 pt-2 border-t border-slate-100 text-sm">
+          <div>
+            <div class="text-xs text-slate-400">จุดรับสินค้า (Silo)</div>
+            <div class="text-lg font-bold text-blue-800" id="custSilo">-</div>
+          </div>
+          <div>
+            <div class="text-xs text-slate-400">เวลาเรียก</div>
+            <div class="text-lg font-bold text-slate-800" id="custCalledTime">-</div>
+          </div>
+          <div>
+            <div class="text-xs text-slate-400">ชนิดสินค้า</div>
+            <div class="font-semibold" id="custProduct">-</div>
+          </div>
+          <div>
+            <div class="text-xs text-slate-400">จำนวน</div>
+            <div class="font-semibold" id="custQty">-</div>
+          </div>
+        </div>
+        <div class="text-xs text-slate-400 pt-2 border-t border-slate-100" id="custCheckIn">เวลาเข้า: -</div>
+      </div>
+
+      <button onclick="enableCustomerSound()" id="btnCustSound"
+        class="w-full py-3.5 rounded-2xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-base shadow">
+        🔔 แตะเพื่อเปิดเสียงเตือนเมื่อถึงคิว
+      </button>
+      <div class="text-center text-xs text-slate-500">ระบบรีเฟรชอัตโนมัติทุก 5 วินาที (แสดงเฉพาะข้อมูลของคิวนี้เท่านั้น)</div>
+      <div id="custError" class="hidden text-center text-sm text-red-600 font-semibold bg-red-50 border border-red-200 rounded-xl p-3"></div>
+    </section>
+
+    <!-- STAFF API BOX -->
+    <div id="apiBox" class="staff-only hidden bg-amber-50 border border-amber-300 rounded-2xl p-4 shadow-sm">
       <div class="text-sm font-bold text-amber-950 mb-1">เชื่อมต่อ Google Apps Script Web App URL (/exec)</div>
-      <div class="text-xs text-amber-800 mb-2">ฝัง URL ค่าเริ่มต้นสำหรับทุกเครื่องเรียบร้อยแล้ว (หากต้องการเปลี่ยน URL สามารถแก้ไขและกดบันทึกได้)</div>
       <div class="flex flex-wrap gap-2">
         <input type="url" id="apiUrlInput" placeholder="https://script.google.com/macros/s/.../exec"
           class="flex-1 min-w-[240px] rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-amber-500">
@@ -43,7 +89,7 @@
     </div>
 
     <!-- Summary Strip -->
-    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+    <div id="summaryStrip" class="staff-only grid grid-cols-2 sm:grid-cols-4 gap-3">
       <div class="bg-white rounded-xl p-3 shadow-sm border border-slate-200">
         <div class="text-xs text-slate-500">คิวทั้งหมดวันนี้</div>
         <div class="text-2xl font-bold text-slate-900" id="statTotal">0</div>
@@ -63,7 +109,7 @@
     </div>
 
     <!-- TAB 1: GUARD -->
-    <section id="view-guard" class="grid lg:grid-cols-3 gap-4">
+    <section id="view-guard" class="staff-only grid lg:grid-cols-3 gap-4">
       <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200 lg:col-span-1 h-fit">
         <h2 class="text-base font-bold text-slate-900 mb-3">📝 บันทึกรถเข้ารับสินค้า</h2>
         <form id="guardForm" class="space-y-3" onsubmit="handleAddQueue(event)">
@@ -117,8 +163,8 @@
       </div>
     </section>
 
-    <!-- TAB 2: STAFF (SAP) -->
-    <section id="view-staff" class="hidden bg-white rounded-2xl p-5 shadow-sm border border-slate-200">
+    <!-- TAB 2: STAFF -->
+    <section id="view-staff" class="staff-only hidden bg-white rounded-2xl p-5 shadow-sm border border-slate-200">
       <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
         <div>
           <h2 class="text-base font-bold text-slate-900">💻 ตรวจสอบคำสั่งซื้อ (SAP) และระบุข้อมูลสินค้า / Silo</h2>
@@ -145,8 +191,8 @@
       </div>
     </section>
 
-    <!-- TAB 3: LOADING BAY / DISPLAY -->
-    <section id="view-bay" class="hidden space-y-4">
+    <!-- TAB 3: LOADING BAY -->
+    <section id="view-bay" class="staff-only hidden space-y-4">
       <div class="flex items-center justify-between bg-white rounded-xl px-4 py-2.5 shadow-sm border border-slate-200">
         <div class="text-sm font-semibold text-slate-700">📺 จอแสดงผลจุดรับสินค้า (อัปเดตอัตโนมัติทุก 10 วินาที)</div>
         <div class="flex items-center gap-2">
@@ -168,6 +214,22 @@
 
   </main>
 
+  <!-- QR Modal หลังออกคิว -->
+  <div id="qrModal" class="hidden fixed inset-0 bg-slate-950/70 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-6 text-center space-y-3 shadow-2xl">
+      <div class="text-xs font-semibold text-emerald-700 bg-emerald-50 inline-block px-3 py-1 rounded-full">ออกคิวสำเร็จ</div>
+      <h3 class="text-2xl font-bold text-slate-900" id="qrModalQueueId">Q-001</h3>
+      <p class="text-sm text-slate-600" id="qrModalPlate">-</p>
+      <div id="qrCodeBox" class="flex justify-center py-2"></div>
+      <div class="text-xs text-slate-500">ให้ลูกค้าสแกน QR เพื่อติดตามสถานะและรับเสียงเตือนเฉพาะคิวของตนเอง</div>
+      <input id="qrModalLink" readonly class="w-full text-xs bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-2 text-slate-700">
+      <div class="flex gap-2 pt-1">
+        <button onclick="copyQrLink()" class="flex-1 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-sm font-semibold">คัดลอกลิงก์</button>
+        <button onclick="closeQrModal()" class="flex-1 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold">ปิด</button>
+      </div>
+    </div>
+  </div>
+
   <datalist id="siloOptions">
     <option value="Silo 3"></option>
     <option value="Silo 4"></option>
@@ -180,7 +242,49 @@
     let queues = [];
     let currentTab = 'guard';
     let soundEnabled = false;
+    let custSoundEnabled = false;
     let lastLoadingIds = new Set();
+    let lastCustStatus = '';
+    let audioCtx = null;
+
+    function getCustomerParams() {
+      const p = new URLSearchParams(window.location.search);
+      const q = (p.get('q') || '').trim();
+      const t = (p.get('t') || '').trim();
+      const view = (p.get('view') || '').trim();
+      if (view === 'queue' && q && t) {
+        return { isCustomer: true, queueId: q, token: t, queueDate: (p.get('d') || '').trim() };
+      }
+      return { isCustomer: false };
+    }
+
+    function buildCustomerUrl(queueId, token, queueDate) {
+      const base = `${window.location.origin}${window.location.pathname}`;
+      const qs = new URLSearchParams({ view: 'queue', q: queueId, t: token });
+      if (queueDate) qs.set('d', queueDate);
+      return `${base}?${qs.toString()}`;
+    }
+
+    function openQrModal(queueId, token, queueDate, plate) {
+      const url = buildCustomerUrl(queueId, token, queueDate);
+      document.getElementById('qrModalQueueId').textContent = queueId;
+      document.getElementById('qrModalPlate').textContent = plate ? `ทะเบียน: ${plate}` : '';
+      document.getElementById('qrModalLink').value = url;
+      const box = document.getElementById('qrCodeBox');
+      box.innerHTML = '';
+      new QRCode(box, { text: url, width: 196, height: 196 });
+      document.getElementById('qrModal').classList.remove('hidden');
+    }
+
+    function closeQrModal() {
+      document.getElementById('qrModal').classList.add('hidden');
+    }
+
+    function copyQrLink() {
+      const el = document.getElementById('qrModalLink');
+      navigator.clipboard?.writeText(el.value);
+      alert('คัดลอกลิงก์ติดตามคิวแล้ว');
+    }
 
     function formatSiloLabel(bay) {
       const val = String(bay || '').trim();
@@ -215,9 +319,7 @@
       const url = getApiUrl();
       const el = document.getElementById('apiStatusText');
       if (!el) return;
-      el.textContent = url
-        ? `สถานะ: เชื่อมต่อกับ ${url}`
-        : 'สถานะ: ยังไม่ได้ตั้งค่า Google Apps Script Web App URL';
+      el.textContent = url ? `สถานะ: เชื่อมต่อกับ ${url}` : 'สถานะ: ยังไม่ได้ตั้งค่า URL';
     }
 
     async function saveApiUrl() {
@@ -226,9 +328,7 @@
         alert('กรุณากรอก URL ที่ขึ้นต้นด้วย https://');
         return;
       }
-      try {
-        localStorage.setItem(API_STORAGE_KEY, val || DEFAULT_API_URL);
-      } catch {}
+      localStorage.setItem(API_STORAGE_KEY, val || DEFAULT_API_URL);
       document.getElementById('apiUrlInput').value = getApiUrl();
       updateApiStatusLabel();
       await loadData();
@@ -237,19 +337,26 @@
 
     async function callApi(action, data = {}) {
       const url = getApiUrl();
-      if (!url) {
-        return { ok: false, message: 'ยังไม่ได้ตั้งค่า Google Apps Script Web App URL' };
-      }
+      if (!url) return { ok: false, message: 'ยังไม่ได้ตั้งค่า URL' };
 
       if (action === 'list') {
         const sep = url.includes('?') ? '&' : '?';
-        const res = await fetch(`${url}${sep}action=list&onlyToday=1&_t=${Date.now()}`, {
-          method: 'GET',
-          redirect: 'follow',
-          cache: 'no-store'
-        });
+        const res = await fetch(`${url}${sep}action=list&onlyToday=1&_t=${Date.now()}`, { cache: 'no-store' });
         const json = await res.json();
         return Array.isArray(json) ? { ok: true, data: json } : json;
+      }
+
+      if (action === 'track') {
+        const sep = url.includes('?') ? '&' : '?';
+        const qs = new URLSearchParams({
+          action: 'track',
+          queueId: data.queueId,
+          token: data.token,
+          queueDate: data.queueDate || '',
+          _t: String(Date.now())
+        });
+        const res = await fetch(`${url}${sep}${qs.toString()}`, { cache: 'no-store' });
+        return await res.json();
       }
 
       const bodyPayload = JSON.stringify({ action, ...data });
@@ -263,20 +370,62 @@
         return await res.json();
       } catch {
         const sep = url.includes('?') ? '&' : '?';
-        const encoded = encodeURIComponent(bodyPayload);
-        const resGet = await fetch(`${url}${sep}payload=${encoded}&_t=${Date.now()}`, {
-          method: 'GET',
-          redirect: 'follow',
-          cache: 'no-store'
-        });
+        const resGet = await fetch(`${url}${sep}payload=${encodeURIComponent(bodyPayload)}&_t=${Date.now()}`, { cache: 'no-store' });
         return await resGet.json();
       }
     }
 
+    function ensureAudioContext() {
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+    }
+
+    function playChime() {
+      try {
+        ensureAudioContext();
+        const now = audioCtx.currentTime;
+        [660, 880, 1108].forEach((freq, i) => {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now + i * 0.18);
+          gain.gain.setValueAtTime(0.28, now + i * 0.18);
+          gain.gain.exponentialRampToValueAtTime(0.01, now + i * 0.18 + 0.45);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now + i * 0.18);
+          osc.stop(now + i * 0.18 + 0.48);
+        });
+        navigator.vibrate?.([300, 150, 300, 150, 500]);
+      } catch {}
+    }
+
+    function enableCustomerSound() {
+      custSoundEnabled = true;
+      ensureAudioContext();
+      playChime();
+      const btn = document.getElementById('btnCustSound');
+      btn.textContent = '✅ เปิดเสียงเตือนแล้ว (รอรับการเรียก)';
+      btn.className = 'w-full py-3.5 rounded-2xl bg-emerald-600 text-white font-bold text-base shadow';
+    }
+
+    function toggleSound() {
+      soundEnabled = !soundEnabled;
+      if (soundEnabled) ensureAudioContext();
+      const btn = document.getElementById('btnSound');
+      btn.textContent = soundEnabled ? '🔔 เปิดเสียงเรียกคิว' : '🔇 ปิดเสียงเรียกคิว';
+      btn.className = soundEnabled
+        ? 'text-xs px-3 py-1.5 rounded-lg bg-emerald-100 text-emerald-800 font-semibold'
+        : 'text-xs px-3 py-1.5 rounded-lg bg-amber-100 text-amber-800 font-semibold';
+    }
+
     function updateClock() {
-      const now = new Date();
-      document.getElementById('clockText').textContent =
-        'เวลาปัจจุบัน: ' + now.toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'medium' });
+      const el = document.getElementById('clockText');
+      if (el) el.textContent = 'เวลาปัจจุบัน: ' + new Date().toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'medium' });
     }
     setInterval(updateClock, 1000);
     updateClock();
@@ -286,11 +435,9 @@
       ['guard', 'staff', 'bay'].forEach(t => {
         document.getElementById('view-' + t).classList.toggle('hidden', t !== tab);
         const btn = document.getElementById('tab-' + t);
-        if (t === tab) {
-          btn.className = 'tab-btn px-3 py-1.5 rounded-lg text-sm font-semibold bg-amber-500 text-slate-900';
-        } else {
-          btn.className = 'tab-btn px-3 py-1.5 rounded-lg text-sm font-semibold bg-slate-700 text-white hover:bg-slate-600';
-        }
+        btn.className = t === tab
+          ? 'tab-btn px-3 py-1.5 rounded-lg text-sm font-semibold bg-amber-500 text-slate-900'
+          : 'tab-btn px-3 py-1.5 rounded-lg text-sm font-semibold bg-slate-700 text-white hover:bg-slate-600';
       });
       renderAll();
     }
@@ -302,45 +449,57 @@
       return 'bg-slate-100 text-slate-600';
     }
 
-    function toggleSound() {
-      soundEnabled = !soundEnabled;
-      const btn = document.getElementById('btnSound');
-      btn.textContent = soundEnabled ? '🔔 เปิดเสียงเรียกคิว' : '🔇 ปิดเสียงเรียกคิว';
-      btn.className = soundEnabled
-        ? 'text-xs px-3 py-1.5 rounded-lg bg-emerald-100 text-emerald-800 font-semibold'
-        : 'text-xs px-3 py-1.5 rounded-lg bg-amber-100 text-amber-800 font-semibold';
-    }
+    async function loadCustomerQueue(ctx) {
+      const res = await callApi('track', ctx);
+      const errEl = document.getElementById('custError');
+      if (!res || !res.ok || !res.data) {
+        errEl.textContent = (res && res.message) || 'ไม่สามารถเข้าถึงข้อมูลคิวนี้ได้';
+        errEl.classList.remove('hidden');
+        return;
+      }
+      errEl.classList.add('hidden');
+      const q = res.data;
+      document.getElementById('custQueueId').textContent = q.queueId;
+      document.getElementById('custPlate').textContent = `ทะเบียน: ${q.truckPlate} · ${q.shopName}`;
+      document.getElementById('custSilo').textContent = formatSiloLabel(q.loadingBay);
+      document.getElementById('custCalledTime').textContent = q.calledTime || '-';
+      document.getElementById('custProduct').textContent = q.productType || '-';
+      document.getElementById('custQty').textContent = q.quantity || '-';
+      document.getElementById('custCheckIn').textContent = `เวลาเข้า: ${q.checkInTime || '-'}`;
 
-    function playChime() {
-      if (!soundEnabled) return;
-      try {
-        const ctx = new (window.AudioContext || window.webkitAudioContext)();
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(660, ctx.currentTime);
-        osc.frequency.setValueAtTime(880, ctx.currentTime + 0.15);
-        gain.gain.setValueAtTime(0.2, ctx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.5);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start();
-        osc.stop(ctx.currentTime + 0.5);
-      } catch {}
+      const badge = document.getElementById('custStatusBadge');
+      badge.textContent = q.status;
+      badge.className = `px-3 py-1 rounded-full text-sm font-bold ${statusBadge(q.status)}`;
+
+      const banner = document.getElementById('custAlertBanner');
+      if (q.status === 'กำลังรับสินค้า') {
+        document.getElementById('custAlertSilo').textContent = formatSiloLabel(q.loadingBay);
+        banner.classList.remove('hidden');
+        if (lastCustStatus && lastCustStatus !== 'กำลังรับสินค้า' && custSoundEnabled) {
+          playChime();
+        }
+      } else {
+        banner.classList.add('hidden');
+      }
+      lastCustStatus = q.status;
     }
 
     async function loadData() {
-      const res = await callApi('list');
-      if (!res || !res.ok || !Array.isArray(res.data)) {
+      const ctx = getCustomerParams();
+      if (ctx.isCustomer) {
+        await loadCustomerQueue(ctx);
         return;
       }
+      const res = await callApi('list');
+      if (!res || !res.ok || !Array.isArray(res.data)) return;
+
       const data = res.data;
       const currentLoading = new Set(data.filter(q => q.status === 'กำลังรับสินค้า').map(q => q.queueId));
       let hasNewCall = false;
       currentLoading.forEach(id => {
         if (!lastLoadingIds.has(id) && lastLoadingIds.size > 0) hasNewCall = true;
       });
-      if (hasNewCall) playChime();
+      if (hasNewCall && soundEnabled) playChime();
       lastLoadingIds = currentLoading;
 
       queues = data;
@@ -373,6 +532,7 @@
         msg.textContent = `✅ ออกคิว ${res.queueId} สำเร็จ (เวลาเข้า ${res.checkInTime})`;
         document.getElementById('guardForm').reset();
         await loadData();
+        openQrModal(res.queueId, res.token, res.queueDate, form.truckPlate);
       } else {
         msg.className = 'mt-3 text-sm p-2.5 rounded-lg bg-red-50 text-red-700 border border-red-200';
         msg.textContent = '⚠️ ' + ((res && res.message) || 'เกิดข้อผิดพลาดในการบันทึก');
@@ -383,6 +543,7 @@
       if (newStatus === 'เสร็จสิ้น' && !confirm(`ยืนยันจบงานคิว ${queueId} ใช่หรือไม่?`)) return;
       const res = await callApi('status', { queueId, queueDate, newStatus });
       if (res && res.ok) {
+        if (newStatus === 'กำลังรับสินค้า' && soundEnabled) playChime();
         await loadData();
       } else {
         alert((res && res.message) || 'อัปเดตสถานะไม่สำเร็จ');
@@ -402,8 +563,6 @@
       if (res && res.ok) {
         alert(`บันทึกข้อมูลคิว ${queueId} เรียบร้อยแล้ว`);
         await loadData();
-      } else {
-        alert((res && res.message) || 'บันทึกข้อมูลไม่สำเร็จ');
       }
     }
 
@@ -418,69 +577,45 @@
       document.getElementById('statDone').textContent = queues.filter(q => q.status === 'เสร็จสิ้น').length;
 
       const gList = document.getElementById('guardList');
-      if (!queues.length) {
-        gList.innerHTML = '<div class="text-center text-slate-400 py-8 text-sm">ยังไม่มีรายการคิววันนี้</div>';
-      } else {
-        gList.innerHTML = queues.slice().reverse().map(q => `
-          <div class="border border-slate-200 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 bg-slate-50/50">
-            <div>
-              <div class="flex items-center gap-2 flex-wrap">
-                <span class="font-bold text-slate-900">${q.queueId}</span>
-                <span class="text-xs px-2 py-0.5 rounded-full font-semibold ${statusBadge(q.status)}">${q.status}</span>
-                <span class="text-xs px-2 py-0.5 rounded-full font-semibold bg-slate-200 text-slate-800">${formatSiloLabel(q.loadingBay)}</span>
-                <span class="text-xs text-slate-500">เข้า ${q.checkInTime}</span>
+      gList.innerHTML = queues.length
+        ? queues.slice().reverse().map(q => `
+            <div class="border border-slate-200 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 bg-slate-50/50">
+              <div>
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="font-bold text-slate-900">${q.queueId}</span>
+                  <span class="text-xs px-2 py-0.5 rounded-full font-semibold ${statusBadge(q.status)}">${q.status}</span>
+                  <span class="text-xs px-2 py-0.5 rounded-full font-semibold bg-slate-200 text-slate-800">${formatSiloLabel(q.loadingBay)}</span>
+                  <span class="text-xs text-slate-500">เข้า ${q.checkInTime}</span>
+                </div>
+                <div class="text-sm font-medium mt-0.5">ทะเบียน: ${q.truckPlate} | ${q.shopName}</div>
+                <div class="text-xs text-slate-500">ใบรับ: ${q.docNo} | สินค้า: ${q.productType || '-'} ${q.quantity ? `(${q.quantity})` : ''}</div>
               </div>
-              <div class="text-sm font-medium mt-0.5">ทะเบียน: ${q.truckPlate} | ${q.shopName}</div>
-              <div class="text-xs text-slate-500">ใบรับ: ${q.docNo} | สินค้า: ${q.productType || '-'} ${q.quantity ? `(${q.quantity})` : ''}</div>
+              <div class="flex gap-2 flex-wrap">
+                <button onclick="openQrModal('${q.queueId}','${q.token || ''}','${q.queueDate}','${q.truckPlate}')" class="px-2.5 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-900 text-xs font-semibold">📱 QR ลูกค้า</button>
+                ${q.status === 'รอเรียก'
+                  ? `<button onclick="changeStatus('${q.queueId}','${q.queueDate}','กำลังรับสินค้า')" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">📢 ประกาศเรียก</button>`
+                  : ''}
+                ${q.status === 'กำลังรับสินค้า'
+                  ? `<button onclick="changeStatus('${q.queueId}','${q.queueDate}','เสร็จสิ้น')" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold">✅ เสร็จสิ้น</button>`
+                  : ''}
+              </div>
             </div>
-            <div class="flex gap-2">
-              ${q.status === 'รอเรียก'
-                ? `<button onclick="changeStatus('${q.queueId}','${q.queueDate}','กำลังรับสินค้า')" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">📢 ประกาศเรียก</button>`
-                : ''}
-              ${q.status === 'กำลังรับสินค้า'
-                ? `<button onclick="changeStatus('${q.queueId}','${q.queueDate}','เสร็จสิ้น')" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold">✅ เสร็จสิ้น</button>`
-                : ''}
-            </div>
-          </div>
-        `).join('');
-      }
+          `).join('')
+        : '<div class="text-center text-slate-400 py-8 text-sm">ยังไม่มีรายการคิววันนี้</div>';
 
       const sBody = document.getElementById('staffTableBody');
       sBody.innerHTML = queues.map(q => {
         const safeId = q.queueId.replace(/[^a-zA-Z0-9_-]/g, '');
         return `
           <tr class="hover:bg-slate-50">
-            <td class="p-2.5 whitespace-nowrap">
-              <div class="font-bold">${q.queueId}</div>
-              <div class="text-xs text-slate-500">${q.checkInTime}</div>
-            </td>
-            <td class="p-2.5">
-              <div class="font-semibold">${q.truckPlate}</div>
-              <div class="text-xs text-slate-500">${q.shopName}</div>
-            </td>
-            <td class="p-2.5 whitespace-nowrap">
-              <span>${q.docNo}</span>
-              <button onclick="copyText('${q.docNo}')" class="ml-1 text-xs text-blue-600 hover:underline">คัดลอก</button>
-            </td>
-            <td class="p-2.5">
-              <input id="pt-${safeId}" value="${q.productType || ''}" placeholder="เช่น ปูนผง / ปูนถุง"
-                class="w-36 border border-slate-300 rounded px-2 py-1 text-xs">
-            </td>
-            <td class="p-2.5">
-              <input id="qty-${safeId}" value="${q.quantity || ''}" placeholder="เช่น 30 ตัน"
-                class="w-28 border border-slate-300 rounded px-2 py-1 text-xs">
-            </td>
-            <td class="p-2.5">
-              <input id="bay-${safeId}" list="siloOptions" value="${q.loadingBay || ''}" placeholder="เช่น Silo 3"
-                class="w-28 border border-slate-300 rounded px-2 py-1 text-xs">
-            </td>
-            <td class="p-2.5 whitespace-nowrap">
-              <span class="text-xs px-2 py-0.5 rounded-full font-semibold ${statusBadge(q.status)}">${q.status}</span>
-            </td>
-            <td class="p-2.5 text-center whitespace-nowrap">
-              <button onclick="saveStaffRow('${q.queueId}','${q.queueDate}')"
-                class="px-2.5 py-1 rounded bg-slate-900 hover:bg-slate-700 text-white text-xs font-semibold">บันทึก</button>
-            </td>
+            <td class="p-2.5 whitespace-nowrap"><div class="font-bold">${q.queueId}</div><div class="text-xs text-slate-500">${q.checkInTime}</div></td>
+            <td class="p-2.5"><div class="font-semibold">${q.truckPlate}</div><div class="text-xs text-slate-500">${q.shopName}</div></td>
+            <td class="p-2.5 whitespace-nowrap"><span>${q.docNo}</span> <button onclick="copyText('${q.docNo}')" class="ml-1 text-xs text-blue-600 hover:underline">คัดลอก</button></td>
+            <td class="p-2.5"><input id="pt-${safeId}" value="${q.productType || ''}" class="w-36 border border-slate-300 rounded px-2 py-1 text-xs"></td>
+            <td class="p-2.5"><input id="qty-${safeId}" value="${q.quantity || ''}" class="w-28 border border-slate-300 rounded px-2 py-1 text-xs"></td>
+            <td class="p-2.5"><input id="bay-${safeId}" list="siloOptions" value="${q.loadingBay || ''}" class="w-28 border border-slate-300 rounded px-2 py-1 text-xs"></td>
+            <td class="p-2.5 whitespace-nowrap"><span class="text-xs px-2 py-0.5 rounded-full font-semibold ${statusBadge(q.status)}">${q.status}</span></td>
+            <td class="p-2.5 text-center whitespace-nowrap"><button onclick="saveStaffRow('${q.queueId}','${q.queueDate}')" class="px-2.5 py-1 rounded bg-slate-900 text-white text-xs font-semibold">บันทึก</button></td>
           </tr>
         `;
       }).join('') || '<tr><td colspan="8" class="text-center py-6 text-slate-400">ยังไม่มีข้อมูลคิววันนี้</td></tr>';
@@ -494,31 +629,17 @@
               <div>
                 <div class="flex items-center justify-between gap-2">
                   <span class="text-2xl font-bold text-blue-700">${q.queueId}</span>
-                  <span class="px-2.5 py-1 rounded-full text-xs font-bold bg-blue-100 text-blue-800">
-                    ${formatSiloLabel(q.loadingBay) !== '-' ? formatSiloLabel(q.loadingBay) : 'กำลังรับสินค้า'}
-                  </span>
+                  <span class="px-2.5 py-1 rounded-full text-xs font-bold bg-blue-100 text-blue-800">${formatSiloLabel(q.loadingBay)}</span>
                 </div>
                 <div class="text-xl font-bold text-slate-900 mt-2">ทะเบียน: ${q.truckPlate}</div>
                 <div class="text-sm text-slate-600">${q.shopName}</div>
                 <div class="mt-3 pt-3 border-t border-slate-200 grid grid-cols-3 gap-2 text-sm">
-                  <div>
-                    <div class="text-xs text-slate-400">Silo</div>
-                    <div class="font-semibold text-blue-800">${formatSiloLabel(q.loadingBay)}</div>
-                  </div>
-                  <div>
-                    <div class="text-xs text-slate-400">ชนิดสินค้า</div>
-                    <div class="font-semibold text-slate-800">${q.productType || '-'}</div>
-                  </div>
-                  <div>
-                    <div class="text-xs text-slate-400">จำนวน</div>
-                    <div class="font-semibold text-slate-800">${q.quantity || '-'}</div>
-                  </div>
+                  <div><div class="text-xs text-slate-400">Silo</div><div class="font-semibold text-blue-800">${formatSiloLabel(q.loadingBay)}</div></div>
+                  <div><div class="text-xs text-slate-400">ชนิดสินค้า</div><div class="font-semibold text-slate-800">${q.productType || '-'}</div></div>
+                  <div><div class="text-xs text-slate-400">จำนวน</div><div class="font-semibold text-slate-800">${q.quantity || '-'}</div></div>
                 </div>
               </div>
-              <button onclick="changeStatus('${q.queueId}','${q.queueDate}','เสร็จสิ้น')"
-                class="mt-4 w-full py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm">
-                ✅ รับสินค้าเสร็จสิ้น
-              </button>
+              <button onclick="changeStatus('${q.queueId}','${q.queueDate}','เสร็จสิ้น')" class="mt-4 w-full py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm">✅ รับสินค้าเสร็จสิ้น</button>
             </div>
           `).join('')
         : '<div class="col-span-full bg-white rounded-xl p-6 text-center text-slate-400 border border-slate-200">ไม่มีรถกำลังรับสินค้าในขณะนี้</div>';
@@ -530,11 +651,7 @@
                 <span class="font-bold text-amber-900">${q.queueId}</span>
                 <span class="text-xs text-amber-700">${q.checkInTime}</span>
               </div>
-              <div class="mt-1">
-                <span class="inline-block text-xs font-bold px-2 py-0.5 rounded bg-amber-200/80 text-amber-950">
-                  จุดรับสินค้า: ${formatSiloLabel(q.loadingBay)}
-                </span>
-              </div>
+              <div class="mt-1"><span class="inline-block text-xs font-bold px-2 py-0.5 rounded bg-amber-200/80 text-amber-950">จุดรับสินค้า: ${formatSiloLabel(q.loadingBay)}</span></div>
               <div class="font-semibold text-slate-900 mt-1.5">${q.truckPlate}</div>
               <div class="text-xs text-slate-600 mt-0.5">${q.productType || '-'} · ${q.quantity || '-'}</div>
             </div>
@@ -542,8 +659,19 @@
         : '<div class="col-span-full text-center text-slate-400 py-4 text-sm">ไม่มีคิวรอเรียก</div>';
     }
 
-    loadData();
-    setInterval(loadData, 10000);
+    (function boot() {
+      const ctx = getCustomerParams();
+      if (ctx.isCustomer) {
+        document.getElementById('staffHeader').classList.add('hidden');
+        document.querySelectorAll('.staff-only').forEach(el => el.classList.add('hidden'));
+        document.getElementById('view-customer').classList.remove('hidden');
+        loadData();
+        setInterval(loadData, 5000);
+      } else {
+        loadData();
+        setInterval(loadData, 10000);
+      }
+    })();
   </script>
 </body>
 </html>
