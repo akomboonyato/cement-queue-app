@@ -69,7 +69,7 @@
         <form id="guardForm" class="space-y-3" onsubmit="handleAddQueue(event)">
           <div>
             <label class="block text-sm font-medium mb-1">ทะเบียนรถ *</label>
-            <input type="text" id="inPlate" required placeholder="เช่น 70-1234 นว."
+            <input type="text" id="inPlate" required placeholder="เช่น นว80-1988"
               class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:ring-2 focus:ring-amber-500 outline-none">
           </div>
           <div>
@@ -79,16 +79,21 @@
           </div>
           <div>
             <label class="block text-sm font-medium mb-1">เลขที่ใบรับสินค้า *</label>
-            <input type="text" id="inDoc" required placeholder="เช่น DO-20261217-01"
+            <input type="text" id="inDoc" required placeholder="เช่น DO-20261218-01"
               class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:ring-2 focus:ring-amber-500 outline-none">
           </div>
           <div>
             <label class="block text-sm font-medium mb-1">ชนิดสินค้าเบื้องต้น</label>
             <select id="inType" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
-              <option value="ปูนถุง">ปูนถุง</option>
               <option value="ปูนผง">ปูนผง</option>
+              <option value="ปูนถุง">ปูนถุง</option>
               <option value="รอตรวจสอบจาก SAP">รอตรวจสอบจาก SAP</option>
             </select>
+          </div>
+          <div>
+            <label class="block text-sm font-medium mb-1">Silo / จุดรับสินค้าเบื้องต้น</label>
+            <input type="text" id="inBay" list="siloOptions" placeholder="เช่น Silo 3, Silo 4, Silo 7"
+              class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:ring-2 focus:ring-amber-500 outline-none">
           </div>
           <div>
             <label class="block text-sm font-medium mb-1">หมายเหตุ</label>
@@ -116,8 +121,8 @@
     <section id="view-staff" class="hidden bg-white rounded-2xl p-5 shadow-sm border border-slate-200">
       <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
         <div>
-          <h2 class="text-base font-bold text-slate-900">💻 ตรวจสอบคำสั่งซื้อ (SAP) และระบุข้อมูลสินค้า</h2>
-          <p class="text-xs text-slate-500">กรอกชนิดสินค้า จำนวน และช่องจ่ายสินค้าเพื่อให้แสดงที่จุดรับสินค้า</p>
+          <h2 class="text-base font-bold text-slate-900">💻 ตรวจสอบคำสั่งซื้อ (SAP) และระบุข้อมูลสินค้า / Silo</h2>
+          <p class="text-xs text-slate-500">กรอกชนิดสินค้า จำนวน และ Silo จุดรับสินค้าเพื่อให้แสดงที่จอคิวและจุดรับสินค้า</p>
         </div>
         <button onclick="loadData()" class="text-xs px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 font-medium">🔄 รีเฟรช</button>
       </div>
@@ -130,7 +135,7 @@
               <th class="p-2.5">เลขที่ใบรับสินค้า</th>
               <th class="p-2.5">ชนิดสินค้า</th>
               <th class="p-2.5">จำนวน</th>
-              <th class="p-2.5">จุดรับสินค้า</th>
+              <th class="p-2.5">จุดรับสินค้า (Silo)</th>
               <th class="p-2.5">สถานะ</th>
               <th class="p-2.5 text-center">จัดการ</th>
             </tr>
@@ -163,6 +168,12 @@
 
   </main>
 
+  <datalist id="siloOptions">
+    <option value="Silo 3"></option>
+    <option value="Silo 4"></option>
+    <option value="Silo 7"></option>
+  </datalist>
+
   <script>
     const DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbxFf3MxlNEqDF7mIVw3GUCCk88OPBHFfHY6H_DmQ0eN_3_GIUxc93iQSCYIQCmGs9Ur/exec';
     const API_STORAGE_KEY = 'cement_queue_gas_url_v1';
@@ -170,6 +181,13 @@
     let currentTab = 'guard';
     let soundEnabled = false;
     let lastLoadingIds = new Set();
+
+    function formatSiloLabel(bay) {
+      const val = String(bay || '').trim();
+      if (!val) return '-';
+      if (/^silo/i.test(val)) return val;
+      return `Silo ${val}`;
+    }
 
     function getApiUrl() {
       try {
@@ -342,6 +360,7 @@
         shopName: document.getElementById('inShop').value,
         docNo: document.getElementById('inDoc').value,
         productType: document.getElementById('inType').value,
+        loadingBay: document.getElementById('inBay').value,
         note: document.getElementById('inNote').value
       };
 
@@ -405,9 +424,10 @@
         gList.innerHTML = queues.slice().reverse().map(q => `
           <div class="border border-slate-200 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 bg-slate-50/50">
             <div>
-              <div class="flex items-center gap-2">
+              <div class="flex items-center gap-2 flex-wrap">
                 <span class="font-bold text-slate-900">${q.queueId}</span>
                 <span class="text-xs px-2 py-0.5 rounded-full font-semibold ${statusBadge(q.status)}">${q.status}</span>
+                <span class="text-xs px-2 py-0.5 rounded-full font-semibold bg-slate-200 text-slate-800">${formatSiloLabel(q.loadingBay)}</span>
                 <span class="text-xs text-slate-500">เข้า ${q.checkInTime}</span>
               </div>
               <div class="text-sm font-medium mt-0.5">ทะเบียน: ${q.truckPlate} | ${q.shopName}</div>
@@ -447,12 +467,12 @@
                 class="w-36 border border-slate-300 rounded px-2 py-1 text-xs">
             </td>
             <td class="p-2.5">
-              <input id="qty-${safeId}" value="${q.quantity || ''}" placeholder="เช่น 20 ตัน / 400 ถุง"
+              <input id="qty-${safeId}" value="${q.quantity || ''}" placeholder="เช่น 30 ตัน"
                 class="w-28 border border-slate-300 rounded px-2 py-1 text-xs">
             </td>
             <td class="p-2.5">
-              <input id="bay-${safeId}" value="${q.loadingBay || ''}" placeholder="เช่น ช่อง 1"
-                class="w-20 border border-slate-300 rounded px-2 py-1 text-xs">
+              <input id="bay-${safeId}" list="siloOptions" value="${q.loadingBay || ''}" placeholder="เช่น Silo 3"
+                class="w-28 border border-slate-300 rounded px-2 py-1 text-xs">
             </td>
             <td class="p-2.5 whitespace-nowrap">
               <span class="text-xs px-2 py-0.5 rounded-full font-semibold ${statusBadge(q.status)}">${q.status}</span>
@@ -472,15 +492,19 @@
         ? loading.map(q => `
             <div class="bg-white border-2 border-blue-500 rounded-2xl p-4 shadow-md flex flex-col justify-between">
               <div>
-                <div class="flex items-center justify-between">
+                <div class="flex items-center justify-between gap-2">
                   <span class="text-2xl font-bold text-blue-700">${q.queueId}</span>
                   <span class="px-2.5 py-1 rounded-full text-xs font-bold bg-blue-100 text-blue-800">
-                    ${q.loadingBay ? 'ช่อง ' + q.loadingBay : 'กำลังรับสินค้า'}
+                    ${formatSiloLabel(q.loadingBay) !== '-' ? formatSiloLabel(q.loadingBay) : 'กำลังรับสินค้า'}
                   </span>
                 </div>
                 <div class="text-xl font-bold text-slate-900 mt-2">ทะเบียน: ${q.truckPlate}</div>
                 <div class="text-sm text-slate-600">${q.shopName}</div>
-                <div class="mt-3 pt-3 border-t border-slate-200 grid grid-cols-2 gap-2 text-sm">
+                <div class="mt-3 pt-3 border-t border-slate-200 grid grid-cols-3 gap-2 text-sm">
+                  <div>
+                    <div class="text-xs text-slate-400">Silo</div>
+                    <div class="font-semibold text-blue-800">${formatSiloLabel(q.loadingBay)}</div>
+                  </div>
                   <div>
                     <div class="text-xs text-slate-400">ชนิดสินค้า</div>
                     <div class="font-semibold text-slate-800">${q.productType || '-'}</div>
@@ -502,12 +526,17 @@
       document.getElementById('bayWaitingGrid').innerHTML = waiting.length
         ? waiting.map(q => `
             <div class="bg-amber-50 border border-amber-300 rounded-xl p-3">
-              <div class="flex items-center justify-between">
+              <div class="flex items-center justify-between gap-2">
                 <span class="font-bold text-amber-900">${q.queueId}</span>
                 <span class="text-xs text-amber-700">${q.checkInTime}</span>
               </div>
-              <div class="font-semibold text-slate-900 mt-1">${q.truckPlate}</div>
-              <div class="text-xs text-slate-600 mt-0.5">${q.productType || '-'} ${q.quantity ? '• ' + q.quantity : ''}</div>
+              <div class="mt-1">
+                <span class="inline-block text-xs font-bold px-2 py-0.5 rounded bg-amber-200/80 text-amber-950">
+                  จุดรับสินค้า: ${formatSiloLabel(q.loadingBay)}
+                </span>
+              </div>
+              <div class="font-semibold text-slate-900 mt-1.5">${q.truckPlate}</div>
+              <div class="text-xs text-slate-600 mt-0.5">${q.productType || '-'} · ${q.quantity || '-'}</div>
             </div>
           `).join('')
         : '<div class="col-span-full text-center text-slate-400 py-4 text-sm">ไม่มีคิวรอเรียก</div>';
