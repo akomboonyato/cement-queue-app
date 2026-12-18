@@ -220,7 +220,7 @@
       <div class="text-xs font-semibold text-emerald-700 bg-emerald-50 inline-block px-3 py-1 rounded-full">ออกคิวสำเร็จ</div>
       <h3 class="text-2xl font-bold text-slate-900" id="qrModalQueueId">Q-001</h3>
       <p class="text-sm text-slate-600" id="qrModalPlate">-</p>
-      <div id="qrCodeBox" class="flex justify-center py-2"></div>
+      <div id="qrCodeBox" class="flex justify-center py-2 min-h-[212px] items-center"></div>
       <div class="text-xs text-slate-500">ให้ลูกค้าสแกน QR เพื่อติดตามสถานะและรับเสียงเตือนเฉพาะคิวของตนเอง</div>
       <input id="qrModalLink" readonly class="w-full text-xs bg-slate-100 border border-slate-200 rounded-lg px-2.5 py-2 text-slate-700">
       <div class="flex gap-2 pt-1">
@@ -247,12 +247,17 @@
     let lastCustStatus = '';
     let audioCtx = null;
 
+    function isValidToken(token) {
+      const t = String(token || '').trim();
+      return Boolean(t && t !== 'undefined' && t !== 'null');
+    }
+
     function getCustomerParams() {
       const p = new URLSearchParams(window.location.search);
       const q = (p.get('q') || '').trim();
       const t = (p.get('t') || '').trim();
       const view = (p.get('view') || '').trim();
-      if (view === 'queue' && q && t) {
+      if (view === 'queue' && q && isValidToken(t)) {
         return { isCustomer: true, queueId: q, token: t, queueDate: (p.get('d') || '').trim() };
       }
       return { isCustomer: false };
@@ -260,19 +265,43 @@
 
     function buildCustomerUrl(queueId, token, queueDate) {
       const base = `${window.location.origin}${window.location.pathname}`;
-      const qs = new URLSearchParams({ view: 'queue', q: queueId, t: token });
-      if (queueDate) qs.set('d', queueDate);
+      const qs = new URLSearchParams({
+        view: 'queue',
+        q: String(queueId || '').trim(),
+        t: String(token || '').trim()
+      });
+      if (queueDate) qs.set('d', String(queueDate).trim());
       return `${base}?${qs.toString()}`;
     }
 
-    function openQrModal(queueId, token, queueDate, plate) {
-      const url = buildCustomerUrl(queueId, token, queueDate);
+    async function openQrModal(queueId, token, queueDate, plate) {
+      let validToken = isValidToken(token) ? String(token).trim() : '';
+
+      if (!validToken) {
+        const synced = await callApi('ensure_token', { queueId, queueDate });
+        if (synced && synced.ok && isValidToken(synced.token)) {
+          validToken = String(synced.token).trim();
+          await loadData();
+        }
+      }
+
+      if (!validToken) {
+        alert('ไม่พบรหัสสิทธิ์ของคิวนี้ กรุณากดรีเฟรชหรือ Deploy Code.gs เวอร์ชันใหม่ก่อนครับ');
+        return;
+      }
+
+      const url = buildCustomerUrl(queueId, validToken, queueDate);
       document.getElementById('qrModalQueueId').textContent = queueId;
       document.getElementById('qrModalPlate').textContent = plate ? `ทะเบียน: ${plate}` : '';
       document.getElementById('qrModalLink').value = url;
+
       const box = document.getElementById('qrCodeBox');
       box.innerHTML = '';
-      new QRCode(box, { text: url, width: 196, height: 196 });
+      if (typeof QRCode !== 'undefined') {
+        new QRCode(box, { text: url, width: 196, height: 196 });
+      } else {
+        box.innerHTML = '<div class="text-xs text-slate-500">โหลดตัวสร้าง QR ไม่สำเร็จ สามารถคัดลอกลิงก์ด้านล่างส่งให้ลูกค้าได้</div>';
+      }
       document.getElementById('qrModal').classList.remove('hidden');
     }
 
@@ -346,12 +375,12 @@
         return Array.isArray(json) ? { ok: true, data: json } : json;
       }
 
-      if (action === 'track') {
+      if (action === 'track' || action === 'ensure_token') {
         const sep = url.includes('?') ? '&' : '?';
         const qs = new URLSearchParams({
-          action: 'track',
-          queueId: data.queueId,
-          token: data.token,
+          action: action,
+          queueId: data.queueId || '',
+          token: data.token || '',
           queueDate: data.queueDate || '',
           _t: String(Date.now())
         });
@@ -532,7 +561,9 @@
         msg.textContent = `✅ ออกคิว ${res.queueId} สำเร็จ (เวลาเข้า ${res.checkInTime})`;
         document.getElementById('guardForm').reset();
         await loadData();
-        openQrModal(res.queueId, res.token, res.queueDate, form.truckPlate);
+        const found = queues.find(item => item.queueId === res.queueId);
+        const finalToken = isValidToken(res.token) ? res.token : (found ? found.token : '');
+        await openQrModal(res.queueId, finalToken, res.queueDate || (found && found.queueDate) || '', form.truckPlate);
       } else {
         msg.className = 'mt-3 text-sm p-2.5 rounded-lg bg-red-50 text-red-700 border border-red-200';
         msg.textContent = '⚠️ ' + ((res && res.message) || 'เกิดข้อผิดพลาดในการบันทึก');
@@ -591,7 +622,7 @@
                 <div class="text-xs text-slate-500">ใบรับ: ${q.docNo} | สินค้า: ${q.productType || '-'} ${q.quantity ? `(${q.quantity})` : ''}</div>
               </div>
               <div class="flex gap-2 flex-wrap">
-                <button onclick="openQrModal('${q.queueId}','${q.token || ''}','${q.queueDate}','${q.truckPlate}')" class="px-2.5 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-900 text-xs font-semibold">📱 QR ลูกค้า</button>
+                <button onclick="openQrModal(decodeURIComponent('${encodeURIComponent(q.queueId || '')}'),decodeURIComponent('${encodeURIComponent(q.token || '')}'),decodeURIComponent('${encodeURIComponent(q.queueDate || '')}'),decodeURIComponent('${encodeURIComponent(q.truckPlate || '')}'))" class="px-2.5 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-900 text-xs font-semibold">📱 QR ลูกค้า</button>
                 ${q.status === 'รอเรียก'
                   ? `<button onclick="changeStatus('${q.queueId}','${q.queueDate}','กำลังรับสินค้า')" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">📢 ประกาศเรียก</button>`
                   : ''}
