@@ -30,7 +30,6 @@
 
   <main class="max-w-7xl mx-auto p-4 space-y-4">
 
-    <!-- Loading Status Bar (Staff) -->
     <div id="syncBanner" class="staff-only hidden bg-blue-50 border border-blue-200 text-blue-800 rounded-xl px-4 py-2 text-xs font-medium flex items-center gap-2">
       <span class="inline-block w-2.5 h-2.5 rounded-full bg-blue-600 animate-ping"></span>
       <span id="syncText">กำลังโหลดข้อมูลคิว...</span>
@@ -48,8 +47,19 @@
         ⏳ กำลังโหลดข้อมูลคิวของท่าน กรุณารอสักครู่...
       </div>
 
-      <div id="custAlertBanner" class="hidden rounded-2xl p-4 text-center font-bold text-lg bg-blue-600 text-white shadow-md animate-pulse">
+      <div id="custAlertBanner" class="hidden rounded-2xl p-4 text-center font-bold text-lg bg-red-600 text-white shadow-md animate-pulse">
         📢 ถึงคิวของท่านแล้ว! กรุณาเข้า <span id="custAlertSilo">-</span>
+      </div>
+
+      <!-- ปุ่มรับทราบ (แสดงเมื่อถูกเรียกและยังไม่กดรับทราบ) -->
+      <button onclick="handleCustomerAck()" id="btnCustAck"
+        class="hidden w-full py-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-lg shadow-lg border-2 border-emerald-300 animate-bounce">
+        ✅ กดรับทราบ (หยุดเสียงเตือน)
+      </button>
+
+      <!-- ข้อความยืนยันหลังกดรับทราบ -->
+      <div id="custAckDoneBox" class="hidden rounded-2xl p-3 text-center text-sm font-bold bg-emerald-50 text-emerald-800 border border-emerald-300">
+        ✅ ท่านได้กดรับทราบแล้ว เวลา <span id="custAckTime">-</span> (แจ้งเจ้าหน้าที่ รปภ. เรียบร้อย)
       </div>
 
       <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200 space-y-3">
@@ -86,7 +96,6 @@
       <div id="custError" class="hidden text-center text-sm text-red-600 font-semibold bg-red-50 border border-red-200 rounded-xl p-3"></div>
     </section>
 
-    <!-- API BOX -->
     <div id="apiBox" class="staff-only hidden bg-amber-50 border border-amber-300 rounded-2xl p-4 shadow-sm">
       <div class="text-sm font-bold text-amber-950 mb-1">เชื่อมต่อ Google Apps Script Web App URL (/exec)</div>
       <div class="flex flex-wrap gap-2">
@@ -97,7 +106,6 @@
       <div id="apiStatusText" class="text-xs mt-2 font-medium text-slate-600"></div>
     </div>
 
-    <!-- Summary Strip -->
     <div id="summaryStrip" class="staff-only grid grid-cols-2 sm:grid-cols-4 gap-3">
       <div class="bg-white rounded-xl p-3 shadow-sm border border-slate-200">
         <div class="text-xs text-slate-500">คิวทั้งหมดวันนี้</div>
@@ -160,7 +168,7 @@
 
       <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200 lg:col-span-2">
         <div class="flex items-center justify-between mb-3">
-          <h2 class="text-base font-bold text-slate-900">📋 คิววันนี้ (รอพนักงานระบุ Silo และประกาศเรียก)</h2>
+          <h2 class="text-base font-bold text-slate-900">📋 คิววันนี้ (แสดงสถานะการรับทราบของลูกค้า)</h2>
           <button onclick="loadData()" class="btn-refresh text-xs px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 font-medium">🔄 รีเฟรช</button>
         </div>
         <div id="guardList" class="space-y-2.5">
@@ -188,7 +196,7 @@
               <th class="p-2.5">ชนิดสินค้า</th>
               <th class="p-2.5">จำนวน</th>
               <th class="p-2.5">จุดรับสินค้า (Silo)</th>
-              <th class="p-2.5">สถานะ</th>
+              <th class="p-2.5">สถานะ / รับทราบ</th>
               <th class="p-2.5 text-center">จัดการ / ประกาศเรียก</th>
             </tr>
           </thead>
@@ -254,6 +262,7 @@
     let lastCustStatus = '';
     let audioCtx = null;
     let isLoadingData = false;
+    let alarmIntervalId = null;
 
     function setLoadingState(loading, text = 'กำลังโหลดข้อมูลคิว...') {
       isLoadingData = loading;
@@ -399,7 +408,7 @@
         return Array.isArray(json) ? { ok: true, data: json } : json;
       }
 
-      if (action === 'track' || action === 'ensure_token') {
+      if (action === 'track' || action === 'ensure_token' || action === 'acknowledge') {
         const sep = url.includes('?') ? '&' : '?';
         const qs = new URLSearchParams({
           action: action,
@@ -446,7 +455,7 @@
           const gain = audioCtx.createGain();
           osc.type = 'sine';
           osc.frequency.setValueAtTime(freq, now + i * 0.18);
-          gain.gain.setValueAtTime(0.28, now + i * 0.18);
+          gain.gain.setValueAtTime(0.32, now + i * 0.18);
           gain.gain.exponentialRampToValueAtTime(0.01, now + i * 0.18 + 0.45);
           osc.connect(gain);
           gain.connect(audioCtx.destination);
@@ -457,6 +466,21 @@
       } catch {}
     }
 
+    function startAlarmLoop() {
+      if (alarmIntervalId) return;
+      playChime();
+      alarmIntervalId = setInterval(() => {
+        if (custSoundEnabled) playChime();
+      }, 2500);
+    }
+
+    function stopAlarmLoop() {
+      if (alarmIntervalId) {
+        clearInterval(alarmIntervalId);
+        alarmIntervalId = null;
+      }
+    }
+
     function enableCustomerSound() {
       custSoundEnabled = true;
       ensureAudioContext();
@@ -464,6 +488,30 @@
       const btn = document.getElementById('btnCustSound');
       btn.textContent = '✅ เปิดเสียงเตือนแล้ว (รอรับการเรียก)';
       btn.className = 'w-full py-3.5 rounded-2xl bg-emerald-600 text-white font-bold text-base shadow';
+    }
+
+    async function handleCustomerAck() {
+      const ctx = getCustomerParams();
+      if (!ctx.isCustomer) return;
+
+      const btn = document.getElementById('btnCustAck');
+      btn.disabled = true;
+      btn.textContent = '⏳ กำลังบันทึกรับทราบ...';
+
+      stopAlarmLoop();
+
+      const res = await callApi('acknowledge', ctx);
+      if (res && res.ok) {
+        btn.classList.add('hidden');
+        document.getElementById('custAlertBanner').classList.add('hidden');
+        document.getElementById('custAckTime').textContent = res.ackTime || '-';
+        document.getElementById('custAckDoneBox').classList.remove('hidden');
+        await loadCustomerQueue(ctx);
+      } else {
+        btn.disabled = false;
+        btn.textContent = '✅ กดรับทราบ (หยุดเสียงเตือน)';
+        alert((res && res.message) || 'ไม่สามารถบันทึกรับทราบได้ กรุณาลองอีกครั้ง');
+      }
     }
 
     function toggleSound() {
@@ -542,14 +590,28 @@
       badge.className = `px-3 py-1 rounded-full text-sm font-bold ${statusBadge(statusText)}`;
 
       const banner = document.getElementById('custAlertBanner');
-      if (statusText === 'กำลังรับสินค้า') {
+      const btnAck = document.getElementById('btnCustAck');
+      const ackDoneBox = document.getElementById('custAckDoneBox');
+      const hasAcked = Boolean(q.ackTime && String(q.ackTime).trim());
+
+      if (statusText === 'กำลังรับสินค้า' && !hasAcked) {
         document.getElementById('custAlertSilo').textContent = formatSiloLabel(q.loadingBay);
         banner.classList.remove('hidden');
-        if (lastCustStatus && lastCustStatus !== 'กำลังรับสินค้า' && custSoundEnabled) {
-          playChime();
-        }
+        btnAck.classList.remove('hidden');
+        btnAck.disabled = false;
+        btnAck.textContent = '✅ กดรับทราบ (หยุดเสียงเตือน)';
+        ackDoneBox.classList.add('hidden');
+        startAlarmLoop();
       } else {
+        stopAlarmLoop();
         banner.classList.add('hidden');
+        btnAck.classList.add('hidden');
+        if (hasAcked) {
+          document.getElementById('custAckTime').textContent = q.ackTime;
+          ackDoneBox.classList.remove('hidden');
+        } else {
+          ackDoneBox.classList.add('hidden');
+        }
       }
       lastCustStatus = statusText;
     }
@@ -667,12 +729,19 @@
 
       const gList = document.getElementById('guardList');
       gList.innerHTML = queues.length
-        ? queues.slice().reverse().map(q => `
+        ? queues.slice().reverse().map(q => {
+            const ackBadge = q.ackTime
+              ? `<span class="text-xs px-2 py-0.5 rounded-full font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">✅ ลูกค้ารับทราบแล้ว ${q.ackTime}</span>`
+              : (q.status === 'กำลังรับสินค้า'
+                  ? `<span class="text-xs px-2 py-0.5 rounded-full font-bold bg-red-100 text-red-700 border border-red-300 animate-pulse">🔔 รอลูกค้ารับทราบ...</span>`
+                  : '');
+            return `
             <div class="border border-slate-200 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 bg-slate-50/50">
               <div>
                 <div class="flex items-center gap-2 flex-wrap">
                   <span class="font-bold text-slate-900">${q.queueId}</span>
                   <span class="text-xs px-2 py-0.5 rounded-full font-semibold ${statusBadge(q.status)}">${q.status}</span>
+                  ${ackBadge}
                   <span class="text-xs text-slate-500">เข้า ${q.checkInTime}</span>
                 </div>
                 <div class="text-sm font-medium mt-0.5">ทะเบียน: ${q.truckPlate || '-'} | ${q.shopName || '-'}</div>
@@ -682,12 +751,16 @@
                 <button onclick="openQrModal(decodeURIComponent('${encodeURIComponent(q.queueId || '')}'),decodeURIComponent('${encodeURIComponent(q.token || '')}'),decodeURIComponent('${encodeURIComponent(q.queueDate || '')}'),decodeURIComponent('${encodeURIComponent(q.truckPlate || '')}'))" class="px-2.5 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-900 text-xs font-semibold">📱 QR ลูกค้า</button>
               </div>
             </div>
-          `).join('')
+          `;
+          }).join('')
         : '<div class="text-center text-slate-400 py-8 text-sm">ยังไม่มีรายการคิววันนี้</div>';
 
       const sBody = document.getElementById('staffTableBody');
       sBody.innerHTML = queues.map(q => {
         const safeId = q.queueId.replace(/[^a-zA-Z0-9_-]/g, '');
+        const ackInfo = q.ackTime
+          ? `<div class="text-[11px] text-emerald-700 font-semibold mt-0.5">✅ รับทราบ ${q.ackTime}</div>`
+          : (q.status === 'กำลังรับสินค้า' ? `<div class="text-[11px] text-red-600 font-semibold mt-0.5 animate-pulse">🔔 รอรับทราบ...</div>` : '');
         return `
           <tr class="hover:bg-slate-50">
             <td class="p-2.5 whitespace-nowrap"><div class="font-bold">${q.queueId}</div><div class="text-xs text-slate-500">${q.checkInTime}</div></td>
@@ -696,7 +769,7 @@
             <td class="p-2.5"><input id="pt-${safeId}" value="${q.productType || ''}" class="w-36 border border-slate-300 rounded px-2 py-1 text-xs"></td>
             <td class="p-2.5"><input id="qty-${safeId}" value="${q.quantity || ''}" class="w-28 border border-slate-300 rounded px-2 py-1 text-xs"></td>
             <td class="p-2.5"><input id="bay-${safeId}" list="siloOptions" value="${q.loadingBay || ''}" placeholder="Silo 3 / 4 / 7" class="w-28 border border-slate-300 rounded px-2 py-1 text-xs"></td>
-            <td class="p-2.5 whitespace-nowrap"><span class="text-xs px-2 py-0.5 rounded-full font-semibold ${statusBadge(q.status)}">${q.status}</span></td>
+            <td class="p-2.5 whitespace-nowrap"><span class="text-xs px-2 py-0.5 rounded-full font-semibold ${statusBadge(q.status)}">${q.status}</span>${ackInfo}</td>
             <td class="p-2.5 text-center whitespace-nowrap">
               <div class="inline-flex gap-1.5">
                 <button onclick="saveStaffRow('${q.queueId}','${q.queueDate}')" class="px-2.5 py-1 rounded bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">บันทึก</button>
