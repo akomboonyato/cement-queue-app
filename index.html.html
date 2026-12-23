@@ -51,13 +51,11 @@
         📢 ถึงคิวของท่านแล้ว! กรุณาเข้า <span id="custAlertSilo">-</span>
       </div>
 
-      <!-- ปุ่มรับทราบ (แสดงเมื่อถูกเรียกและยังไม่กดรับทราบ) -->
       <button onclick="handleCustomerAck()" id="btnCustAck"
         class="hidden w-full py-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-lg shadow-lg border-2 border-emerald-300 animate-bounce">
         ✅ กดรับทราบ (หยุดเสียงเตือน)
       </button>
 
-      <!-- ข้อความยืนยันหลังกดรับทราบ -->
       <div id="custAckDoneBox" class="hidden rounded-2xl p-3 text-center text-sm font-bold bg-emerald-50 text-emerald-800 border border-emerald-300">
         ✅ ท่านได้กดรับทราบแล้ว เวลา <span id="custAckTime">-</span> (แจ้งเจ้าหน้าที่ รปภ. เรียบร้อย)
       </div>
@@ -263,6 +261,7 @@
     let audioCtx = null;
     let isLoadingData = false;
     let alarmIntervalId = null;
+    let ackedCallKey = '';
 
     function setLoadingState(loading, text = 'กำลังโหลดข้อมูลคิว...') {
       isLoadingData = loading;
@@ -303,6 +302,28 @@
       });
       if (queueDate) qs.set('d', String(queueDate).trim());
       return `${base}?${qs.toString()}`;
+    }
+
+    function getCallCycleKey(q) {
+      return `${q.queueId || ''}|${String(q.calledTime || '').trim()}`;
+    }
+
+    function isLocallyAcked(cycleKey) {
+      if (!cycleKey) return false;
+      if (ackedCallKey === cycleKey) return true;
+      try {
+        return localStorage.getItem('cement_ack_' + cycleKey) === '1';
+      } catch {
+        return false;
+      }
+    }
+
+    function markLocallyAcked(cycleKey) {
+      if (!cycleKey) return;
+      ackedCallKey = cycleKey;
+      try {
+        localStorage.setItem('cement_ack_' + cycleKey, '1');
+      } catch {}
     }
 
     async function openQrModal(queueId, token, queueDate, plate) {
@@ -467,10 +488,15 @@
     }
 
     function startAlarmLoop() {
-      if (alarmIntervalId) return;
+      stopAlarmLoop();
+      if (!custSoundEnabled) return;
       playChime();
       alarmIntervalId = setInterval(() => {
-        if (custSoundEnabled) playChime();
+        if (!custSoundEnabled) {
+          stopAlarmLoop();
+          return;
+        }
+        playChime();
       }, 2500);
     }
 
@@ -479,6 +505,7 @@
         clearInterval(alarmIntervalId);
         alarmIntervalId = null;
       }
+      navigator.vibrate?.(0);
     }
 
     function enableCustomerSound() {
@@ -494,23 +521,43 @@
       const ctx = getCustomerParams();
       if (!ctx.isCustomer) return;
 
+      stopAlarmLoop();
+      const calledText = (document.getElementById('custCalledTime')?.textContent || '').trim();
+      const currentKey = getCallCycleKey({ queueId: ctx.queueId, calledTime: calledText });
+      markLocallyAcked(currentKey);
+
       const btn = document.getElementById('btnCustAck');
       btn.disabled = true;
-      btn.textContent = '⏳ กำลังบันทึกรับทราบ...';
+      btn.textContent = '⏳ กำลังส่งรับทราบไปที่ชีต...';
+      btn.classList.remove('animate-bounce');
+      document.getElementById('custAlertBanner').classList.add('hidden');
 
-      stopAlarmLoop();
+      let res = null;
+      try {
+        res = await callApi('acknowledge', ctx);
+      } catch {
+        res = null;
+      }
 
-      const res = await callApi('acknowledge', ctx);
+      if (!res || !res.ok) {
+        await new Promise(r => setTimeout(r, 1200));
+        try {
+          const check = await callApi('track', ctx);
+          if (check && check.ok && check.data && check.data.ackTime) {
+            res = { ok: true, ackTime: check.data.ackTime };
+          }
+        } catch {}
+      }
+
       if (res && res.ok) {
         btn.classList.add('hidden');
-        document.getElementById('custAlertBanner').classList.add('hidden');
-        document.getElementById('custAckTime').textContent = res.ackTime || '-';
+        document.getElementById('custAckTime').textContent = res.ackTime || new Date().toLocaleTimeString('th-TH');
         document.getElementById('custAckDoneBox').classList.remove('hidden');
         await loadCustomerQueue(ctx);
       } else {
+        btn.classList.remove('hidden');
         btn.disabled = false;
-        btn.textContent = '✅ กดรับทราบ (หยุดเสียงเตือน)';
-        alert((res && res.message) || 'ไม่สามารถบันทึกรับทราบได้ กรุณาลองอีกครั้ง');
+        btn.textContent = '⚠️ ส่งรับทราบไม่สำเร็จ — แตะเพื่อยืนยันอีกครั้ง';
       }
     }
 
@@ -592,13 +639,19 @@
       const banner = document.getElementById('custAlertBanner');
       const btnAck = document.getElementById('btnCustAck');
       const ackDoneBox = document.getElementById('custAckDoneBox');
-      const hasAcked = Boolean(q.ackTime && String(q.ackTime).trim());
+      const cycleKey = getCallCycleKey(q);
+      const hasServerAck = Boolean(q.ackTime && String(q.ackTime).trim());
+      const hasLocalAck = isLocallyAcked(cycleKey);
+      const isAcked = hasServerAck || hasLocalAck;
 
-      if (statusText === 'กำลังรับสินค้า' && !hasAcked) {
+      if (hasServerAck) markLocallyAcked(cycleKey);
+
+      if (statusText === 'กำลังรับสินค้า' && !isAcked) {
         document.getElementById('custAlertSilo').textContent = formatSiloLabel(q.loadingBay);
         banner.classList.remove('hidden');
         btnAck.classList.remove('hidden');
         btnAck.disabled = false;
+        btnAck.classList.add('animate-bounce');
         btnAck.textContent = '✅ กดรับทราบ (หยุดเสียงเตือน)';
         ackDoneBox.classList.add('hidden');
         startAlarmLoop();
@@ -606,8 +659,8 @@
         stopAlarmLoop();
         banner.classList.add('hidden');
         btnAck.classList.add('hidden');
-        if (hasAcked) {
-          document.getElementById('custAckTime').textContent = q.ackTime;
+        if (isAcked) {
+          document.getElementById('custAckTime').textContent = q.ackTime || 'บันทึกแล้ว';
           ackDoneBox.classList.remove('hidden');
         } else {
           ackDoneBox.classList.add('hidden');
